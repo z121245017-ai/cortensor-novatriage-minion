@@ -161,7 +161,7 @@ struct RenderNovaTriageDemo {
                 AVVideoWidthKey: width,
                 AVVideoHeightKey: height,
                 AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: 2_200_000,
+                    AVVideoAverageBitRateKey: 450_000,
                     AVVideoMaxKeyFrameIntervalKey: 48
                 ]
             ]
