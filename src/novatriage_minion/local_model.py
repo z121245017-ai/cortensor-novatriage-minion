@@ -2,27 +2,40 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import re
 import threading
 import time
-from typing import Any
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Self
 from urllib.parse import urlparse
 
 from openminion import OpenMinionConfig
 
-
 _ADDRESS_RE = re.compile(r"\b0x[a-fA-F0-9]{40}\b")
 _SOL_PATH_RE = re.compile(r"([A-Za-z0-9_./\\-]+\.sol)\b")
-_KV_RE = re.compile(r"([a-zA-Z0-9_]+)=([^\s,;]+)")
+_KV_RE = re.compile(r'([a-zA-Z0-9_]+)=("(?:[^"\\]|\\.)*"|[^\s,;"]+)')
+
+
+def format_hints(**fields: object) -> str:
+    """Keep filenames and workspace paths intact across the two local handoffs."""
+    return " ".join(
+        f"{key}={json.dumps(str(value), ensure_ascii=False)}" for key, value in fields.items()
+    )
 
 
 def _parse_kv_hints(text: str) -> dict[str, str]:
-    return {m.group(1): m.group(2) for m in _KV_RE.finditer(text)}
+    # Old sessions and direct SDK calls still use bare key=value hints.
+    hints = {}
+    for name, raw in _KV_RE.findall(text):
+        try:
+            hints[name] = json.loads(raw) if raw.startswith('"') else raw
+        except json.JSONDecodeError:
+            continue
+    return hints
 
 
 def _extract_tool_names(tools_payload: list[dict[str, Any]]) -> list[str]:
@@ -411,7 +424,11 @@ def _handle_chat_completion(body: dict[str, Any]) -> dict[str, Any]:
             model,
             "call_handoff_sol_1",
             "transfer_to_solidity_auditor_minion",
-            {"message": f"Audit Solidity contract_path={sol_path} target_name={hints.get('target_name', 'contract.sol')}"},
+            {
+                "message": "Audit Solidity " + format_hints(
+                    contract_path=sol_path, target_name=hints.get("target_name", "contract.sol")
+                )
+            },
         )
 
     if "transfer_to_recon_minion" in tool_names and "transfer_to_recon_minion" not in called_names:
@@ -451,12 +468,12 @@ class NovaTriageLocalModelServer:
     base_url: str
 
     @classmethod
-    def start(cls) -> "NovaTriageLocalModelServer":
+    def start(cls) -> NovaTriageLocalModelServer:
         class _Handler(BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            def log_message(self, format: str, *args: Any) -> None:
                 return
 
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 if urlparse(self.path).path.endswith("/models"):
                     payload = {"object": "list", "data": [{"id": "novatriage-local-deterministic-v1", "object": "model"}]}
                     body = json.dumps(payload).encode("utf-8")
@@ -469,7 +486,7 @@ class NovaTriageLocalModelServer:
                 self.send_response(404)
                 self.end_headers()
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0") or 0)
                 raw = self.rfile.read(length) if length > 0 else b"{}"
                 req_payload = json.loads(raw.decode("utf-8"))
@@ -491,7 +508,7 @@ class NovaTriageLocalModelServer:
         self.server.shutdown()
         self.server.server_close()
 
-    def __enter__(self) -> "NovaTriageLocalModelServer":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *args: object) -> None:

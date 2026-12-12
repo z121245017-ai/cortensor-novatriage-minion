@@ -5,10 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from pathlib import Path
 import sys
+from pathlib import Path
 
-from .agent import run_novatriage_workflow
+from . import reports
 from .onchain_tools import fetch_token_preflight, probe_x402_service
 from .solidity_analyzer import analyze_solidity_source
 
@@ -19,6 +19,24 @@ def _build_parser() -> argparse.ArgumentParser:
         description="NovaTriage Minion: autonomous Web3 Solidity, token & x402 triage agent on OpenMinion 0.1",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    report = sub.add_parser(
+        "report",
+        help="Review saved results offline or open a sample",
+        description="Convert an existing result without running agents, calling APIs or updating the workspace.",
+    )
+    source = report.add_mutually_exclusive_group(required=True)
+    source.add_argument("input", nargs="?", help="Report, audit --json or scan-sol file. Use - for stdin.")
+    source.add_argument(
+        "--sample",
+        choices=reports.SAMPLES,
+        help="Try a release handoff, a partial service response, or a quiet scan.",
+    )
+    report.add_argument(
+        "-f", "--format", choices=["markdown", "json", "html"],
+        help="Defaults to Markdown on stdout or follows the output extension.",
+    )
+    report.add_argument("-o", "--output", type=Path, help="Create a new file. Existing files are preserved.")
 
     audit_p = sub.add_parser("audit", help="Run full multi-agent OpenMinion triage workflow")
     audit_p.add_argument("--contract", required=True, help="Path to Solidity .sol file")
@@ -47,8 +65,35 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _report(args: argparse.Namespace) -> int:
+    try:
+        fmt = reports.output_format(args.format, args.output)
+        if args.sample:
+            raw = (reports.ASSETS / f"{args.sample}.json").read_bytes()
+        elif args.input == "-":
+            raw = sys.stdin.buffer.read()
+        else:
+            raw = Path(args.input).read_bytes()
+        rendered = reports.render_report(reports.parse_report(raw), fmt)
+        if args.output is None:
+            sys.stdout.write(rendered)
+        else:
+            reports.save_report(args.output, rendered)
+            print(f"Saved {args.output}", file=sys.stderr)
+    except FileExistsError:
+        print(f"Already exists: {args.output}. Choose a new output path.", file=sys.stderr)
+        return 2
+    except (reports.ReportError, OSError, UnicodeError) as exc:
+        print(f"Could not export report: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.command == "report":
+        return _report(args)
+
     if args.command == "scan-sol":
         res = analyze_solidity_source(file_path=args.contract)
         print(res.model_dump_json(indent=2))
@@ -65,17 +110,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "audit":
+        from .agent import run_novatriage_workflow
+
+        previous_level = logging.root.manager.disable
         if args.json:
-            logging.disable(logging.INFO)
-        summary = run_novatriage_workflow(
-            workspace_dir=Path(args.workspace).resolve(),
-            contract_path=Path(args.contract).resolve(),
-            token_address=args.token,
-            chain_id=args.chain,
-            x402_base_url=args.x402_url,
-            provider=args.provider,
-            model=args.model,
-        )
+            logging.disable(max(previous_level, logging.INFO))
+        try:
+            summary = run_novatriage_workflow(
+                workspace_dir=Path(args.workspace).resolve(),
+                contract_path=Path(args.contract).resolve(),
+                token_address=args.token,
+                chain_id=args.chain,
+                x402_base_url=args.x402_url,
+                provider=args.provider,
+                model=args.model,
+            )
+        finally:
+            if args.json:
+                logging.disable(previous_level)
         payload = {
             "report": summary.report.model_dump(mode="json"),
             "session_id": summary.session_id,

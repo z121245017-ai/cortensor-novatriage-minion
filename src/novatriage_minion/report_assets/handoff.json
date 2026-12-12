@@ -1,0 +1,65 @@
+{
+  "target_name": "Orchid · Release 2.4",
+  "overall_risk_score": 55,
+  "overall_risk_tier": "HIGH",
+  "recommendation": "MANUAL_REVIEW",
+  "executive_summary": "Sample QA-1842 · The release candidate changed after sign-off. Match the build, attach the approval and update the handoff before the next review.",
+  "solidity_audit": {
+    "contract_label": "Orchid.sol",
+    "lines_scanned": 218,
+    "risk_score": 55,
+    "risk_tier": "HIGH",
+    "finding_count": 3,
+    "findings": [
+      {
+        "rule_id": "BUILD_REFERENCE",
+        "severity": "HIGH",
+        "title": "Build reference differs from sign-off",
+        "line": 18,
+        "snippet": "// reviewed   rc.6   (09:45 UTC)\n// packaged   rc.7   (10:12 UTC)",
+        "remediation": "Ask the release owner to confirm which build the review covers. Attach its build receipt to QA-1842."
+      },
+      {
+        "rule_id": "MISSING_RECEIPT",
+        "severity": "MEDIUM",
+        "title": "Second approval has no receipt",
+        "line": 72,
+        "snippet": "// QA-1837 · approved\n// QA-1842 · awaiting receipt",
+        "remediation": "Link the second reviewer’s receipt in the release ticket."
+      },
+      {
+        "rule_id": "CONTACT_ALIAS",
+        "severity": "LOW",
+        "title": "Handoff still lists last week’s rotation",
+        "line": 201,
+        "snippet": "// On call: Team Cedar · 02–08 Dec",
+        "remediation": "Check the current rotation and update the handoff contact."
+      }
+    ]
+  },
+  "token_preflight": {
+    "token_address": "demo-orchid",
+    "chain_id": "sandbox",
+    "symbol": "ORCH",
+    "dexscreener_ok": true,
+    "goplus_ok": true,
+    "liquidity_usd": 125000.5
+  },
+  "x402_probe": {
+    "base_url": "https://example.invalid",
+    "discovery_status": 200,
+    "challenge_status": 402,
+    "x402_version": 2,
+    "challenge_scheme": "exact",
+    "challenge_amount_atomic": "50000",
+    "network": "sandbox"
+  },
+  "delegations": [
+    {
+      "agent_name": "Release desk",
+      "role": "QA",
+      "run_state": "completed",
+      "summary": "Matched QA-1842 against the release manifest."
+    }
+  ]
+}

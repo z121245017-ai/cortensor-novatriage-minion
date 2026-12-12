@@ -7,7 +7,6 @@ from pathlib import Path
 
 from .models import RiskTier, SolidityAuditResult, SolidityFinding
 
-
 _SEVERITY_WEIGHTS: dict[str, int] = {
     "CRITICAL": 30,
     "HIGH": 20,

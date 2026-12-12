@@ -11,7 +11,6 @@ import httpx
 
 from .models import TokenPreflightResult, X402ProbeResult
 
-
 DEFAULT_X402_BASE_URL = "https://novacraft-x402-api-981337528602.us-central1.run.app"
 _GOPLUS_CHAIN_MAP: dict[str, str] = {
     "ethereum": "1",
@@ -75,7 +74,7 @@ def fetch_token_preflight(
             pair_count = len(pairs)
             if pairs:
                 pairs.sort(
-                    key=lambda p: float(((p.get("liquidity") or {}).get("usd") or 0.0)),
+                    key=lambda p: float((p.get("liquidity") or {}).get("usd") or 0.0),
                     reverse=True,
                 )
                 top = pairs[0]

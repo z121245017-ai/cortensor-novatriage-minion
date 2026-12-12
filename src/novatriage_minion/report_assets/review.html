@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>NovaTriage · Offline review</title>
+  <style>__NOVATRIAGE_STYLE__</style>
+</head>
+<body>
+  <header>
+    <div class="wrap toolbar">
+      <div class="brand">
+        <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+          <rect width="28" height="28" rx="7" fill="#103738"/>
+          <path d="M6 20V8h2l12 12h2V8" fill="none" stroke="#83e1c1" stroke-width="3"/>
+          <path d="m6 14 6-6m4 12 6-6" stroke="#fff" stroke-width="2.5"/>
+        </svg>
+        NovaTriage <span>Offline review</span>
+      </div>
+      <nav aria-label="Download original results">
+        <button type="button" id="markdown" title="Download Markdown report">↓ Markdown</button>
+        <button type="button" id="json" title="Download JSON report">↓ JSON</button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript>Enable JavaScript to review this file locally, or export Markdown using the report command.</noscript>
+    <section class="intro" aria-labelledby="target">
+      <div>
+        <div class="line"><strong class="tag" id="verdict"></strong><span id="tier"></span></div>
+        <h1 id="target"></h1>
+        <p id="summary"></p>
+      </div>
+      <div class="score">
+        <svg viewBox="0 0 112 112" aria-hidden="true">
+          <circle cx="56" cy="56" r="51"/>
+          <circle id="meter" cx="56" cy="56" r="51" pathLength="100" transform="rotate(-90 56 56)"/>
+        </svg>
+        <strong id="score"></strong><span>out of 100</span>
+      </div>
+    </section>
+    <section id="gaps" hidden>
+      <h2>Missing evidence</h2>
+      <ul></ul>
+    </section>
+    <div class="layout">
+      <section aria-labelledby="findings">
+        <div class="line heading">
+          <h2 id="findings">Findings <span id="count"></span></h2>
+          <label id="filter"><input type="checkbox" id="open"> Open only</label>
+        </div>
+        <label class="search">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.5"/><path d="m12 12 5 5"/>
+          </svg>
+          <input type="search" id="query" aria-label="Search findings" placeholder="Search by title, rule or line" aria-keyshortcuts="/">
+          <kbd>/</kbd>
+        </label>
+        <div id="items"></div>
+        <div class="panel" id="empty" hidden>
+          <p role="status"></p>
+          <button type="button" id="reset">Show all findings</button>
+        </div>
+      </section>
+      <aside>
+        <section class="panel" id="progress">
+          <div class="line heading"><h2>Review progress</h2><strong id="total" role="status"></strong></div>
+          <progress aria-label="Findings reviewed" value="0"></progress>
+          <p id="storage"></p>
+          <p>Checkmarks stay out of exports.</p>
+        </section>
+        <section class="panel">
+          <h2>Recorded checks</h2>
+          <dl id="evidence"></dl>
+          <details hidden>
+            <summary>Delegation history</summary>
+            <ol id="history"></ol>
+          </details>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <template id="row">
+    <article class="panel">
+      <div class="line">
+        <label><input type="checkbox"><span class="title"></span></label>
+        <strong class="tag"></strong>
+      </div>
+      <div class="reference"></div>
+      <pre></pre>
+      <p></p>
+    </article>
+  </template>
+  <script type="application/json" id="data">__NOVATRIAGE_DATA__</script>
+  <script>__NOVATRIAGE_SCRIPT__</script>
+</body>
+</html>

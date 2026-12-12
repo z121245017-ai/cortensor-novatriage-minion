@@ -3,7 +3,8 @@
 import json
 from pathlib import Path
 
-from openminion import APIRuntime, Agent
+import pytest
+from openminion import Agent, APIRuntime
 
 from novatriage_minion.agent import run_novatriage_workflow
 from novatriage_minion.local_model import (
@@ -13,10 +14,10 @@ from novatriage_minion.local_model import (
 from novatriage_minion.policy import NovaTriageApprovalGate
 from novatriage_minion.tools import publish_emergency_freeze_notice
 
-
 SAMPLES_DIR = Path(__file__).resolve().parents[1] / "samples"
 
 
+@pytest.mark.live
 def test_full_openminion_workflow_and_memory_recall(tmp_path: Path) -> None:
     # Run 1: VulnerableVault.sol -> CRITICAL BLOCK, writes report + MemoryBundle + Skill + Task
     summary1 = run_novatriage_workflow(
@@ -44,6 +45,7 @@ def test_full_openminion_workflow_and_memory_recall(tmp_path: Path) -> None:
     assert summary1.diagnostics["session_db_exists"] is True
     assert summary1.written_report_path is not None
     assert Path(summary1.written_report_path).exists()
+    assert json.loads(Path(summary1.written_report_path).read_bytes()) == r1.model_dump(mode="json")
     assert [d["decision"] for d in summary1.approval_decisions] == [
         "approved",
         "approved",

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from openminion import APIRuntime, Agent, Handoff, OpenMinionConfig, subagent
+from openminion import Agent, APIRuntime, Handoff, OpenMinionConfig, subagent
 from openminion.base.config.base import ConfigError
 from openminion.base.config.io import load_config
 from openminion.modules.skill.errors import SkillError
@@ -78,7 +78,6 @@ def test_finding_3_subagent_in_handoff_deadlocks_shared_runtime(tmp_path: Path) 
                 instructions="Coord",
             )
             seen_tool_errors: list[str] = []
-            orig_handle = srv.server.RequestHandlerClass
             from novatriage_minion import local_model
 
             orig_fn = local_model._handle_chat_completion

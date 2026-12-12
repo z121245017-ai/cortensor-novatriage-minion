@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import html
 import json
-from pathlib import Path
+import os
 import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from playwright.sync_api import sync_playwright
 
-CHROMIUM = "/Users/zhufan/Library/Caches/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-mac-arm64/chrome-headless-shell"
 ROOT = Path(__file__).resolve().parents[1]
 DEMO_DIR = ROOT / "demo"
 
 
 def _run_capture(cmd: list[str]) -> str:
-    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
-    return (proc.stdout + proc.stderr).strip()
+    proc = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True)
+    return proc.stdout.strip()
 
 
 def _render_html(slide_num: int, badge: str, title: str, subtitle: str, body_html: str) -> str:
@@ -120,14 +123,23 @@ def _render_html(slide_num: int, badge: str, title: str, subtitle: str, body_htm
 
 def main() -> None:
     DEMO_DIR.mkdir(parents=True, exist_ok=True)
-    venv_bin = ROOT / ".venv" / "bin"
-
-    scan_sol_out = _run_capture([str(venv_bin / "novatriage-minion"), "scan-sol", "samples/VulnerableVault.sol"])
-    x402_out = _run_capture([str(venv_bin / "novatriage-minion"), "x402-probe"])
-    audit_out = Path("/tmp/demo_audit_cli.txt").read_text(encoding="utf-8") if Path("/tmp/demo_audit_cli.txt").exists() else _run_capture(
-        [str(venv_bin / "novatriage-minion"), "audit", "--contract", "samples/VulnerableVault.sol", "--workspace", "/tmp/novatriage-demo-ws"]
+    cli = [sys.executable, "-m", "novatriage_minion.cli"]
+    sample = "samples/VulnerableVault.sol"
+    scan_sol_out = _run_capture([*cli, "scan-sol", sample])
+    response = json.loads(_run_capture([*cli, "x402-probe"]))
+    x402_out = json.dumps(
+        {key: value for key, value in response.items() if key not in {"resource_paths", "challenge_endpoint"}},
+        indent=2,
     )
-    pytest_out = _run_capture([str(venv_bin / "pytest"), "-v"])
+    report = _run_capture([*cli, "report", "--sample", "partial"])
+    handoff = report.partition("## Recorded checks")[0].strip()
+    with TemporaryDirectory(dir=DEMO_DIR) as workspace:
+        audit_out = _run_capture([*cli, "audit", "--contract", sample, "--workspace", workspace])
+        audit_out = audit_out.replace(workspace, "<workspace>")
+    tests = sorted(path.as_posix() for path in (ROOT / "tests").glob("test_*.py"))
+    pytest_out = _run_capture(
+        [sys.executable, "-m", "pytest", "-W", "error", "-q", *tests, "tests/browser_review.py"]
+    )
 
     scan_json = json.loads(scan_sol_out)
     scan_preview = json.dumps(
@@ -136,7 +148,7 @@ def main() -> None:
             "risk_score": scan_json["risk_score"],
             "risk_tier": scan_json["risk_tier"],
             "finding_count": scan_json["finding_count"],
-            "top_findings": scan_json["findings"][:4],
+            "first_finding": scan_json["findings"][:1],
         },
         indent=2,
     )
@@ -202,14 +214,13 @@ def main() -> None:
             <div class="grid2">
               <div class="term">{html.escape(x402_out)}</div>
               <div class="card">
-                <h3>Verified Live Challenge Facts</h3>
+                <h3>Recorded service response</h3>
                 <ul>
-                  <li>Endpoint: <code>novacraft-x402-api-...run.app</code></li>
-                  <li>Discovery: <span class="ok">HTTP 200</span> (<code>x402Version: 2</code>)</li>
-                  <li>Challenge: <span class="warn">HTTP 402 PAYMENT-REQUIRED</span></li>
-                  <li>Network: <code>eip155:8453</code> (Base USDC <code>50000</code> atomic)</li>
-                  <li>PayTo: <code>0x445F7447532d3e9300194E289C7C023A5f3CFc9E</code></li>
-                  <li>Token preflight queries DexScreener &amp; GoPlus with clean offline/timeout handling.</li>
+                  <li>Discovery HTTP <code>{response["discovery_status"]}</code></li>
+                  <li>Challenge HTTP <code>{response["challenge_status"]}</code></li>
+                  <li>Network <code>{html.escape(response["network"])}</code></li>
+                  <li>Requested amount <code>{html.escape(response["challenge_amount_atomic"])}</code> atomic units</li>
+                  <li>The sample records the challenge without sending a payment.</li>
                 </ul>
               </div>
             </div>
@@ -265,33 +276,46 @@ def main() -> None:
             """,
         ),
         (
-            "Verification Suite",
-            "14 / 14 Pytest Cases Passing (0 Failed, 0 Skipped)",
-            "Includes live Cloud Run x402 HTTP 402 check & full OpenMinion runtime tests",
-            f'<div class="term">{html.escape(pytest_out)}</div>',
+            "Offline handoff and verification",
+            pytest_out.splitlines()[-1],
+            "Offline review, file downloads, OpenMinion workflow and live service checks",
+            f"""
+            <div class="grid2">
+              <div class="term">$ novatriage-minion report --sample partial
+
+{html.escape(handoff)}</div>
+              <div class="card">
+                <h3>Review a saved report offline</h3>
+                <p><code>novatriage-minion report saved.json -o review.html</code></p>
+                <ul>
+                  <li>Open the file locally. Press / to search and Esc to clear filters.</li>
+                  <li>Track reviewed findings in this browser.</li>
+                  <li>Download Markdown or JSON with every finding included.</li>
+                </ul>
+              </div>
+            </div>
+            <div class="term">{html.escape(pytest_out)}</div>
+            """,
         ),
     ]
 
-    for idx, (badge, title, subtitle, body) in enumerate(slides, start=1):
-        html_path = DEMO_DIR / f"slide_{idx:02d}.html"
-        png_path = DEMO_DIR / f"slide_{idx:02d}.png"
-        html_path.write_text(_render_html(idx, badge, title, subtitle, body), encoding="utf-8")
-        subprocess.run(
-            [
-                CHROMIUM,
-                "--headless",
-                "--disable-gpu",
-                "--hide-scrollbars",
-                "--window-size=1280,720",
-                f"--screenshot={png_path}",
-                f"file://{html_path}",
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        html_path.unlink(missing_ok=True)
-        print(f"Rendered {png_path.name}")
+    with sync_playwright() as runtime:
+        browser = runtime.chromium.launch(executable_path=os.getenv("NOVATRIAGE_CHROMIUM"))
+        page = browser.new_page(viewport={"width": 1280, "height": 720}, offline=True)
+        for idx, (badge, title, subtitle, body) in enumerate(slides, start=1):
+            png_path = DEMO_DIR / f"slide_{idx:02d}.png"
+            page.set_content(_render_html(idx, badge, title, subtitle, body))
+            overflow = page.evaluate("""() => {
+                const footer = document.querySelector(".foot").getBoundingClientRect();
+                return footer.bottom > innerHeight || document.body.scrollWidth > innerWidth ||
+                    [...document.querySelectorAll(".term")].some(el =>
+                        el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth);
+            }""")
+            if overflow:
+                raise RuntimeError(f"Slide {idx} exceeds the 1280×720 frame")
+            page.screenshot(path=png_path)
+            print(f"Rendered {png_path.name}")
+        browser.close()
 
 
 if __name__ == "__main__":

@@ -7,10 +7,19 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from openminion import APIRuntime, Agent, AgentRunResult, Handoff, subagent
+from openminion import Agent, AgentRunResult, APIRuntime, Handoff, subagent
 
-from .local_model import NovaTriageLocalModelServer, build_openminion_config_file
-from .models import NovaTriageReport, ReconBundleResult, SolidityAuditResult, SubagentDelegationSummary
+from .local_model import (
+    NovaTriageLocalModelServer,
+    build_openminion_config_file,
+    format_hints,
+)
+from .models import (
+    NovaTriageReport,
+    ReconBundleResult,
+    SolidityAuditResult,
+    SubagentDelegationSummary,
+)
 from .policy import NovaTriageApprovalGate
 from .runtime_services import (
     collect_runtime_diagnostics,
@@ -19,12 +28,13 @@ from .runtime_services import (
     setup_novatriage_skill,
 )
 from .tools import (
+    ReportArtifact,
     analyze_solidity_contract,
     fetch_token_onchain_preflight,
     probe_x402_endpoint,
     publish_emergency_freeze_notice,
     recall_triage_memory,
-    write_triage_report,
+    report_writer,
 )
 
 
@@ -71,9 +81,14 @@ def run_novatriage_workflow(
     memory_bundle_path = workspace_dir / "artifacts" / "novatriage_memory_bundle.json"
     report_output_path = workspace_dir / "artifacts" / f"{contract_path.stem}_triage_report.json"
 
-    skill_path = Path(__file__).resolve().parents[2] / "skills" / "novatriage-solidity-audit.md"
+    skill = Path("skills") / "novatriage-solidity-audit.md"
+    package = Path(__file__).resolve().parent
+    # A wheel carries the same skill next to the package. Editable installs use the checkout.
+    skill_path = package / skill
     if not skill_path.exists():
-        skill_path = workspace_dir / "skills" / "novatriage-solidity-audit.md"
+        skill_path = package.parents[1] / skill
+    if not skill_path.exists():
+        skill_path = workspace_dir / skill
 
     local_server: NovaTriageLocalModelServer | None = None
     if provider == "local":
@@ -127,6 +142,8 @@ def run_novatriage_workflow(
 
             # 2a. Bounded subagent() verification on parent runtime (exercises SubagentRunContext)
             subagent_checks: list[dict[str, Any]] = []
+            artifact = ReportArtifact(report_output_path)
+            target = format_hints(contract_path=contract_path, target_name=contract_path.name)
             if run_bounded_subagent_check:
                 coordinator_seed = Agent(
                     runtime=runtime,
@@ -140,9 +157,7 @@ def run_novatriage_workflow(
                     tools=[analyze_solidity_contract],
                     timeout_seconds=45,
                 )
-                sub_res = bounded_auditor.run(
-                    f"Audit contract_path={contract_path} target_name={contract_path.name}"
-                )
+                sub_res = bounded_auditor.run(f"Audit {target}")
                 ctx = bounded_auditor.subagent_context
                 subagent_checks.append(
                     {
@@ -152,6 +167,14 @@ def run_novatriage_workflow(
                         "parent_transcript_inherited": ctx.parent_transcript_inherited if ctx else False,
                         "run_state": sub_res.run_state,
                     }
+                )
+
+                artifact.bounded = SubagentDelegationSummary(
+                    agent_name="bounded_solidity_subagent",
+                    role="Bounded openminion.subagent (SubagentRunContext)",
+                    tool_allowlist=subagent_checks[0]["tool_allowlist"],
+                    run_state=str(sub_res.run_state or "completed"),
+                    summary=f"context_id={subagent_checks[0]['context_id']}",
                 )
 
             # 2b. Peer Agents wired via Handoff for nested coordinator.run_stream() execution
@@ -180,7 +203,7 @@ def run_novatriage_workflow(
                 ),
                 tools=[
                     recall_triage_memory,
-                    write_triage_report,
+                    report_writer(artifact),
                     publish_emergency_freeze_notice,
                 ],
                 handoffs=[
@@ -200,18 +223,14 @@ def run_novatriage_workflow(
             )
 
             stream_events: list[object] = []
-            prompt = (
-                f"Triage target_name={contract_path.name} "
-                f"contract_path={contract_path} "
-                f"token_address={token_address} "
-                f"chain_id={chain_id} "
-            )
+            fields = {"token_address": token_address, "chain_id": chain_id}
             if x402_base_url:
-                prompt += f"x402_base_url={x402_base_url} "
+                fields["x402_base_url"] = x402_base_url
             if memory_bundle_path.exists():
-                prompt += f"memory_bundle={memory_bundle_path} "
+                fields["memory_bundle"] = str(memory_bundle_path)
             if allow_report_write:
-                prompt += f"output_path={report_output_path} "
+                fields["output_path"] = str(report_output_path)
+            prompt = f"Triage {target} {format_hints(**fields)}"
 
             result: AgentRunResult[NovaTriageReport] = coordinator.run_stream(
                 prompt,
@@ -220,19 +239,8 @@ def run_novatriage_workflow(
                 approval_callback=gate,
             )
 
-            # Attach bounded subagent summary to report delegations if not already listed
-            if subagent_checks and not any(
-                d.agent_name == "bounded_solidity_subagent" for d in result.output.delegations
-            ):
-                result.output.delegations.append(
-                    SubagentDelegationSummary(
-                        agent_name="bounded_solidity_subagent",
-                        role="Bounded openminion.subagent (SubagentRunContext)",
-                        tool_allowlist=subagent_checks[0]["tool_allowlist"],
-                        run_state=str(subagent_checks[0]["run_state"] or "completed"),
-                        summary=f"context_id={subagent_checks[0]['context_id']}",
-                    )
-                )
+            artifact.include_check(result.output)
+            written_report_path = artifact.receipt(result.output)
 
             # 3. Persist verdict into portable OpenMinion MemoryBundle
             memory_summary = persist_triage_memory_bundle(
@@ -283,7 +291,7 @@ def run_novatriage_workflow(
                 task_summary=task_summary,
                 diagnostics=diagnostics,
                 approval_decisions=[d.model_dump(mode="json") for d in gate.decisions],
-                written_report_path=str(report_output_path) if report_output_path.exists() else None,
+                written_report_path=written_report_path,
             )
         finally:
             recon_runtime.close()

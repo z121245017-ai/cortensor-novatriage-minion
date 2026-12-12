@@ -6,7 +6,6 @@ import pytest
 
 from novatriage_minion.solidity_analyzer import analyze_solidity_source
 
-
 SAMPLES_DIR = Path(__file__).resolve().parents[1] / "samples"
 
 

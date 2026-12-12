@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -96,7 +95,7 @@ def persist_triage_memory_bundle(
 
     record = {
         "kind": "novatriage_verdict",
-        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "recorded_at": datetime.now(UTC).isoformat(),
         "target_name": report.target_name,
         "risk_score": report.overall_risk_score,
         "risk_tier": report.overall_risk_tier,

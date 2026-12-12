@@ -4,6 +4,7 @@ import base64
 import json
 
 import httpx
+import pytest
 
 from novatriage_minion.onchain_tools import (
     DEFAULT_X402_BASE_URL,
@@ -79,6 +80,7 @@ def test_decode_x402_payment_required_header_roundtrip() -> None:
     assert decoded["accepts"][0]["amount"] == "50000"
 
 
+@pytest.mark.live
 def test_live_cloud_run_x402_discovery_and_402_challenge() -> None:
     res = probe_x402_service(
         base_url=DEFAULT_X402_BASE_URL,
@@ -95,3 +97,29 @@ def test_live_cloud_run_x402_discovery_and_402_challenge() -> None:
     assert res.challenge_asset == "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
     assert res.challenge_scheme == "exact"
     assert res.challenge_error == ""
+
+
+@pytest.mark.parametrize("text", ["", " \r\n", "W10=", "bnVsbA=="])
+def test_empty_or_non_object_header_has_no_fields(text):
+    assert decode_x402_payment_required_header(text) == {}
+
+
+def test_unpadded_unicode_header_preserves_nested_values():
+    values = {"service": "六月", "accepts": [{"amount": "0"}]}
+    encoded = base64.b64encode(json.dumps(values, ensure_ascii=False).encode()).decode()
+    assert decode_x402_payment_required_header(" " + encoded.rstrip("=") + " ") == values
+
+
+@pytest.mark.parametrize("raw", [b"broken json", b"\xff", b'{"truncated":'])
+def test_invalid_header_is_reported_without_losing_discovery(raw):
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"service": "Fixture", "x402Version": 2})
+        return httpx.Response(402, headers={"payment-required": base64.b64encode(raw).decode()})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = probe_x402_service(base_url="https://example.invalid", client=client)
+    assert result.service_name == "Fixture"
+    assert (result.discovery_status, result.challenge_status) == (200, 402)
+    assert result.challenge_error.startswith("challenge:")
+    assert result.challenge_amount_atomic == ""

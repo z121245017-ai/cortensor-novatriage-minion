@@ -1,0 +1,8 @@
+{
+  "contract_label": "JuneArchive.sample.sol",
+  "lines_scanned": 36,
+  "risk_score": 0,
+  "risk_tier": "MINIMAL",
+  "finding_count": 0,
+  "findings": []
+}

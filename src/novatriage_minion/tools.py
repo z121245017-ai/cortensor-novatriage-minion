@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from openminion import MemoryBundle, tool
 from openminion.modules.memory.portability import load_bundle
 
+from .models import NovaTriageReport, SubagentDelegationSummary
 from .onchain_tools import fetch_token_preflight, probe_x402_service
+from .reports import ReportError, json_report, parse_report, save_report
 from .solidity_analyzer import analyze_solidity_source
 
 
@@ -100,19 +104,56 @@ def recall_triage_memory(bundle_path: str, query: str = "") -> dict[str, Any]:
     }
 
 
-@tool(
-    name="write_triage_report",
-    description="Persist a verified NovaTriage JSON/Markdown report artifact to disk (policy-gated).",
-    min_scope="WRITE_SAFE",
-    idempotent=True,
-    tags=("artifact", "report"),
-)
-def write_triage_report(output_path: str, report_json: str) -> dict[str, Any]:
-    target = Path(output_path).expanduser().resolve()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    parsed = json.loads(report_json)
-    target.write_text(json.dumps(parsed, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return {"ok": True, "written_path": str(target), "bytes": target.stat().st_size}
+@dataclass
+class ReportArtifact:
+    """Track one workflow's approved write independently of older files."""
+
+    path: Path
+    bounded: SubagentDelegationSummary | None = None
+    written: bool = False
+
+    def include_check(self, report: NovaTriageReport) -> None:
+        if self.bounded and all(d.agent_name != self.bounded.agent_name for d in report.delegations):
+            report.delegations.append(self.bounded)
+
+    def receipt(self, report: NovaTriageReport) -> str | None:
+        if not self.written:
+            return None
+        if self.path.read_bytes() != json_report(report).encode("utf-8"):
+            raise ReportError("The approved artifact differs from the final report.")
+        return str(self.path)
+
+
+def report_writer(artifact: ReportArtifact | None = None) -> Callable[..., dict[str, Any]]:
+    """Bind evidence before the single WRITE_SAFE call, without another write after approval."""
+
+    @tool(
+        name="write_triage_report",
+        description="Persist the verified NovaTriage JSON report to the designated artifact path.",
+        min_scope="WRITE_SAFE",
+        idempotent=True,
+        tags=("artifact", "report"),
+    )
+    def write_triage_report(output_path: str, report_json: str) -> dict[str, Any]:
+        target = Path(output_path).expanduser().absolute()
+        report = parse_report(report_json.encode("utf-8"))
+        if not isinstance(report, NovaTriageReport):
+            raise ReportError("Expected a complete triage report.")
+        if artifact:
+            if target != artifact.path.absolute():
+                raise ReportError("Unexpected report output path.")
+            artifact.include_check(report)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        save_report(target, json_report(report), replace=True)
+        if artifact:
+            artifact.written = True
+        return {"ok": True, "written_path": str(target), "bytes": target.stat().st_size}
+
+    return write_triage_report
+
+
+# Keep the original standalone OpenMinion tool import available.
+write_triage_report = report_writer()
 
 
 @tool(

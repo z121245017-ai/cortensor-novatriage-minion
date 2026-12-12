@@ -1,0 +1,32 @@
+{
+  "target_name": "Cedar · Intake 318",
+  "overall_risk_score": 0,
+  "overall_risk_tier": "MINIMAL",
+  "recommendation": "MANUAL_REVIEW",
+  "executive_summary": "Sample OPS-318 · The source scan returned no findings. Two service receipts are missing from this handoff.",
+  "solidity_audit": {
+    "contract_label": "Cedar.sol",
+    "lines_scanned": 93,
+    "risk_score": 0,
+    "risk_tier": "MINIMAL",
+    "finding_count": 0,
+    "findings": []
+  },
+  "token_preflight": {
+    "token_address": "demo-cedar",
+    "chain_id": "sandbox",
+    "symbol": "CEDR",
+    "dexscreener_ok": true,
+    "goplus_ok": false,
+    "liquidity_usd": 0,
+    "errors": [
+      "10:21 UTC · GoPlus request timed out after 10 s."
+    ]
+  },
+  "x402_probe": {
+    "base_url": "https://example.invalid",
+    "discovery_status": 200,
+    "challenge_status": null,
+    "challenge_error": "10:22 UTC · No response to the x402 challenge."
+  }
+}

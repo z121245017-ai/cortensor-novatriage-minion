@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import BaseModel, Field
 
+from pydantic import BaseModel, Field
 
 Severity = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
 RiskTier = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW", "MINIMAL"]
